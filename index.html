@@ -2268,6 +2268,7 @@
                     <label for="sigPinSubmit" style="margin-top:10px;">PIN ลายเซ็น (เพื่อยืนยันการลงนามในบันทึกข้อความ)</label>
                     <input type="password" id="sigPinSubmit" inputmode="numeric" maxlength="6" placeholder="PIN 4–6 หลัก" style="max-width:220px;">
                     <div><button type="button" class="sig-link" onclick="startTeacherChangeSignature()">เปลี่ยนลายเซ็น</button>
+                    <button type="button" class="sig-link" onclick="startTeacherChangePin()">เปลี่ยน PIN</button>
                     <span class="sig-hint" style="display:inline;">ลืม PIN? แจ้งผู้ดูแลระบบให้รีเซ็ต</span></div>`;
             } else if (s.checked) {
                 box.innerHTML = `
@@ -2315,6 +2316,40 @@
             } catch (e) { Swal.fire('เปลี่ยนลายเซ็นไม่สำเร็จ', e.message, 'error'); }
         }
 
+        // ✅ [เพิ่มใหม่] ครูเปลี่ยน PIN เอง (เช่น หลังผู้ดูแลรีเซ็ตให้) — ไม่ต้องเซ็นใหม่ ใช้ได้ทั้งระบบเรียนรู้และระบบส่งแผน
+        async function startTeacherChangePin() {
+            const name = document.getElementById('fullName').value.trim();
+            if (!name) { Swal.fire('กรุณากรอกชื่อ-นามสกุลก่อน', '', 'warning'); return; }
+            const r = await Swal.fire({
+                title: 'เปลี่ยน PIN ลายเซ็น',
+                html: `<div style="text-align:left;font-size:0.92em;">
+                    <p style="margin:0 0 10px;color:#555;">${escapeHtml(name)} — ลายเซ็นเดิมไม่เปลี่ยน</p>
+                    <label style="font-weight:600;">PIN เดิม (หรือ PIN ที่ผู้ดูแลรีเซ็ตให้)</label>
+                    <input id="cpOld" type="password" inputmode="numeric" maxlength="6" class="swal2-input" style="margin:4px 0 10px;width:100%;">
+                    <label style="font-weight:600;">PIN ใหม่ (ตัวเลข 4–6 หลัก)</label>
+                    <input id="cpNew1" type="password" inputmode="numeric" maxlength="6" class="swal2-input" style="margin:4px 0 8px;width:100%;">
+                    <input id="cpNew2" type="password" inputmode="numeric" maxlength="6" class="swal2-input" style="margin:0 0 6px;width:100%;" placeholder="ยืนยัน PIN ใหม่อีกครั้ง">
+                </div>`,
+                showCancelButton: true, confirmButtonText: 'บันทึก PIN ใหม่', cancelButtonText: 'ยกเลิก',
+                preConfirm: () => {
+                    const oldPin = normDigits(document.getElementById('cpOld').value);
+                    const p1 = normDigits(document.getElementById('cpNew1').value), p2 = normDigits(document.getElementById('cpNew2').value);
+                    if (!/^\d{4,6}$/.test(oldPin)) { Swal.showValidationMessage('กรุณากรอก PIN เดิม'); return false; }
+                    if (!/^\d{4,6}$/.test(p1)) { Swal.showValidationMessage('PIN ใหม่ต้องเป็นตัวเลข 4–6 หลัก'); return false; }
+                    if (p1 !== p2) { Swal.showValidationMessage('PIN ใหม่ทั้งสองช่องไม่ตรงกัน'); return false; }
+                    if (p1 === oldPin) { Swal.showValidationMessage('PIN ใหม่ต้องไม่ซ้ำกับ PIN เดิม'); return false; }
+                    return { oldPin, newPin: p1 };
+                }
+            });
+            if (!r.isConfirmed) return;
+            Swal.fire({ title: 'กำลังบันทึก...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+            try {
+                const res = await postToAppsScript(buildPayload({ action: 'changeTeacherPin', name, oldPin: r.value.oldPin, newPin: r.value.newPin }));
+                if (!res.success) throw new Error(res.message);
+                Swal.fire({ icon: 'success', title: 'เปลี่ยน PIN แล้ว', text: 'ครั้งต่อไปใช้ PIN ใหม่นี้ทั้งระบบเรียนรู้และระบบส่งแผน' });
+            } catch (e) { Swal.fire('เปลี่ยน PIN ไม่สำเร็จ', e.message, 'error'); }
+        }
+
         // เรียกก่อนส่งฟอร์ม: คืนค่า PIN ที่ใช้ยืนยัน หรือ null ถ้ายังไม่พร้อม
         async function ensureTeacherSignatureReady(fullName) {
             if (teacherSigState.name !== fullName || (!teacherSigState.checked && !teacherSigState.pending)) {
@@ -2355,7 +2390,7 @@
                     <datalist id="rpNames">${names.map(n => `<option value="${escapeHtml(n)}">`).join('')}</datalist>
                     <label style="font-weight:600;">PIN ใหม่ (ตัวเลข 4–6 หลัก)</label>
                     <input id="rpPin" class="swal2-input" inputmode="numeric" maxlength="6" style="margin:4px 0 6px;width:100%;" value="${suggest}">
-                    <small style="color:#888;">แจ้ง PIN นี้ให้ครู แล้วแนะนำให้ครูเปลี่ยนเป็น PIN ที่จำง่ายภายหลังได้ (กด "เปลี่ยนลายเซ็น")</small>
+                    <small style="color:#888;">แจ้ง PIN นี้ให้ครู ครูเปลี่ยนเป็น PIN ที่จำง่ายเองได้ที่หน้าส่งงาน → กรอกชื่อ → กด "เปลี่ยน PIN"</small>
                 </div>`,
                 showCancelButton: true, confirmButtonText: 'ตั้ง PIN ใหม่', cancelButtonText: 'ยกเลิก',
                 preConfirm: () => {
